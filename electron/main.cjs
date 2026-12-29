@@ -141,6 +141,7 @@ function createWindow() {
     minWidth: 1024,
     minHeight: 680,
     title: "Simple-stock",
+    icon: path.join(__dirname, "icon.ico"),
     backgroundColor: "#f0f0f0",
     autoHideMenuBar: false,
     webPreferences: {

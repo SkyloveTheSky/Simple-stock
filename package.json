@@ -29,6 +29,7 @@
       "**/*.node"
     ],
     "win": {
+      "icon": "electron/icon.ico",
       "target": [
         "nsis"
       ]
@@ -36,7 +37,9 @@
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
-      "language": "1036"
+      "language": "1036",
+      "installerIcon": "electron/icon.ico",
+      "uninstallerIcon": "electron/icon.ico"
     }
   },
   "dependencies": {
