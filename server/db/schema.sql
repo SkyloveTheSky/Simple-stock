@@ -38,6 +38,8 @@ CREATE TABLE IF NOT EXISTS products (
   unit_price REAL NOT NULL DEFAULT 0,
   alert_threshold REAL NOT NULL DEFAULT 0,
   quantity REAL NOT NULL DEFAULT 0,
+  location TEXT,
+  barcode TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -91,6 +93,36 @@ CREATE TABLE IF NOT EXISTS inventory_lines (
   UNIQUE (inventory_id, product_id)
 );
 
+CREATE TABLE IF NOT EXISTS suppliers (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS stock_documents (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  code TEXT NOT NULL UNIQUE,
+  type TEXT NOT NULL CHECK (type IN ('reception', 'preparation')),
+  status TEXT NOT NULL CHECK (status IN ('brouillon', 'valide', 'annule')),
+  supplier_id INTEGER REFERENCES suppliers(id),
+  document_date TEXT NOT NULL,
+  notes TEXT,
+  created_by INTEGER NOT NULL REFERENCES users(id),
+  validated_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  validated_at TEXT,
+  cancelled_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS stock_document_lines (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  document_id INTEGER NOT NULL REFERENCES stock_documents(id),
+  product_id INTEGER NOT NULL REFERENCES products(id),
+  quantity REAL NOT NULL,
+  note TEXT,
+  UNIQUE (document_id, product_id)
+);
+
 CREATE INDEX IF NOT EXISTS idx_products_category ON products(category_id);
 CREATE INDEX IF NOT EXISTS idx_products_name ON products(name);
 CREATE INDEX IF NOT EXISTS idx_movements_product ON stock_movements(product_id);
@@ -100,3 +132,5 @@ CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_log(created_at);
 CREATE INDEX IF NOT EXISTS idx_inventories_status ON inventories(status);
 CREATE INDEX IF NOT EXISTS idx_inventory_lines_inventory ON inventory_lines(inventory_id);
 CREATE INDEX IF NOT EXISTS idx_inventory_lines_product ON inventory_lines(product_id);
+CREATE INDEX IF NOT EXISTS idx_documents_status ON stock_documents(status);
+CREATE INDEX IF NOT EXISTS idx_document_lines_document ON stock_document_lines(document_id);

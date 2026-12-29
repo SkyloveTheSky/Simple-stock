@@ -502,4 +502,156 @@ describe("gestion de stock", () => {
     });
     assert.equal(badFormat.status, 400);
   });
+
+  it("gère l'emplacement, le code-barres, les mouvements groupés et les bons", async () => {
+    magasinierToken = (
+      await request("/api/auth/login", {
+        method: "POST",
+        body: { username: "mag", password: "secret1" },
+      })
+    ).data.token;
+    consultationToken = (
+      await request("/api/auth/login", {
+        method: "POST",
+        body: { username: "lecture", password: "secret1" },
+      })
+    ).data.token;
+
+    const located = await request(`/api/products/${productId}`, {
+      method: "PATCH",
+      token: adminToken,
+      body: {
+        reference: "A-1",
+        name: "Article test",
+        categoryId: (await request("/api/products/" + productId, { token: adminToken })).data
+          .categoryId,
+        unit: "unité",
+        unitPrice: 1500,
+        alertThreshold: 2,
+        location: "A-01-03",
+        barcode: "3012345678901",
+      },
+    });
+    assert.equal(located.status, 200);
+    assert.equal(located.data.location, "A-01-03");
+    assert.equal(located.data.barcode, "3012345678901");
+
+    const lookup = await request("/api/products/lookup?code=3012345678901", {
+      token: magasinierToken,
+    });
+    assert.equal(lookup.status, 200);
+    assert.equal(lookup.data.id, productId);
+
+    const warehouse = await request(`/api/products/${productId}/warehouse`, {
+      method: "PATCH",
+      token: magasinierToken,
+      body: { location: "B-02-01", barcode: "3012345678901" },
+    });
+    assert.equal(warehouse.status, 200);
+    assert.equal(warehouse.data.location, "B-02-01");
+
+    const locations = await request("/api/locations", { token: magasinierToken });
+    assert.equal(locations.status, 200);
+    assert.ok(locations.data.includes("B-02-01"));
+
+    const second = await request("/api/products", {
+      method: "POST",
+      token: adminToken,
+      body: {
+        reference: "A-2",
+        name: "Article groupé",
+        unit: "unité",
+        alertThreshold: 1,
+        location: "B-02-01",
+      },
+    });
+    assert.equal(second.status, 201);
+
+    const batchIn = await request("/api/movements/batch", {
+      method: "POST",
+      token: magasinierToken,
+      body: {
+        type: "entree",
+        reason: "Livraison",
+        lines: [
+          { productId, quantity: 2 },
+          { productId: second.data.id, quantity: 4 },
+        ],
+      },
+    });
+    assert.equal(batchIn.status, 201);
+    assert.equal(batchIn.data.movements.length, 2);
+
+    const afterBatch = await request(`/api/products/${productId}`, { token: adminToken });
+    const qtyAfterBatch = afterBatch.data.quantity;
+
+    const batchFail = await request("/api/movements/batch", {
+      method: "POST",
+      token: magasinierToken,
+      body: {
+        type: "sortie",
+        reason: "Casse",
+        lines: [
+          { productId, quantity: 1 },
+          { productId: second.data.id, quantity: 99 },
+        ],
+      },
+    });
+    assert.equal(batchFail.status, 409);
+    const unchanged = await request(`/api/products/${productId}`, { token: adminToken });
+    assert.equal(unchanged.data.quantity, qtyAfterBatch);
+
+    const reception = await request("/api/documents", {
+      method: "POST",
+      token: magasinierToken,
+      body: {
+        type: "reception",
+        supplierName: "Fournisseur Test",
+        documentDate: "2026-12-29",
+        lines: [{ productId, quantity: 3 }],
+      },
+    });
+    assert.equal(reception.status, 201);
+    assert.equal(reception.data.code.startsWith("REC-"), true);
+    assert.equal(reception.data.status, "brouillon");
+
+    const validatedReception = await request(`/api/documents/${reception.data.id}/validate`, {
+      method: "POST",
+      token: magasinierToken,
+    });
+    assert.equal(validatedReception.status, 200);
+    assert.equal(validatedReception.data.status, "valide");
+    const afterReception = await request(`/api/products/${productId}`, { token: adminToken });
+    assert.equal(afterReception.data.quantity, qtyAfterBatch + 3);
+
+    const preparation = await request("/api/documents", {
+      method: "POST",
+      token: magasinierToken,
+      body: {
+        type: "preparation",
+        documentDate: "2026-12-29",
+        lines: [{ productId: second.data.id, quantity: 1 }],
+      },
+    });
+    assert.equal(preparation.status, 201);
+    assert.equal(preparation.data.code.startsWith("PRE-"), true);
+    const validatedPrep = await request(`/api/documents/${preparation.data.id}/validate`, {
+      method: "POST",
+      token: magasinierToken,
+    });
+    assert.equal(validatedPrep.status, 200);
+    const afterPrep = await request(`/api/products/${second.data.id}`, { token: adminToken });
+    assert.equal(afterPrep.data.quantity, 3);
+
+    const denied = await request("/api/documents", {
+      method: "POST",
+      token: consultationToken,
+      body: { type: "reception" },
+    });
+    assert.equal(denied.status, 403);
+
+    const suppliers = await request("/api/suppliers", { token: magasinierToken });
+    assert.equal(suppliers.status, 200);
+    assert.equal(suppliers.data[0].name, "Fournisseur Test");
+  });
 });

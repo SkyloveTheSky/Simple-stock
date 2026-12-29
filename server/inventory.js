@@ -34,6 +34,8 @@ function mapLine(row) {
     reference: row.reference,
     name: row.product_name,
     categoryName: row.category_name || null,
+    location: row.location || "",
+    barcode: row.barcode || "",
     unit: row.unit,
     theoreticalQty: theoretical,
     currentQty: current,
@@ -93,6 +95,8 @@ function listLines(db, inventoryId) {
               p.reference,
               p.name AS product_name,
               p.unit,
+              p.location,
+              p.barcode,
               p.quantity AS current_qty,
               c.name AS category_name
        FROM inventory_lines l

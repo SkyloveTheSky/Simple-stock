@@ -30,6 +30,18 @@ function migrate(db) {
   if (!columns.some((column) => column.name === "unit_price")) {
     db.exec("ALTER TABLE products ADD COLUMN unit_price REAL NOT NULL DEFAULT 0");
   }
+  if (!columns.some((column) => column.name === "location")) {
+    db.exec("ALTER TABLE products ADD COLUMN location TEXT");
+  }
+  if (!columns.some((column) => column.name === "barcode")) {
+    db.exec("ALTER TABLE products ADD COLUMN barcode TEXT");
+  }
+
+  db.exec("CREATE INDEX IF NOT EXISTS idx_products_location ON products(location)");
+  db.exec("CREATE INDEX IF NOT EXISTS idx_products_barcode ON products(barcode)");
+  db.exec(
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_products_barcode_unique ON products(barcode) WHERE barcode IS NOT NULL AND barcode != ''"
+  );
 
   db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)").run(
     "currency",

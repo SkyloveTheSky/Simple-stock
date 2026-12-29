@@ -7,6 +7,7 @@ const LINKS = [
   { to: "/articles", label: "Articles" },
   { to: "/categories", label: "Catégories" },
   { to: "/mouvements", label: "Mouvements" },
+  { to: "/bons", label: "Bons" },
   { to: "/inventaires", label: "Inventaires" },
   { to: "/historique", label: "Historique" },
   { to: "/alertes", label: "Alertes" },
@@ -31,6 +32,9 @@ export default function Layout({ auth, children }) {
         <button type="button" onClick={() => navigate("/mouvements")}>
           Mouvements
         </button>
+        <button type="button" onClick={() => navigate("/bons")}>
+          Bons
+        </button>
         <button type="button" onClick={() => navigate("/inventaires")}>
           Inventaire
         </button>
@@ -49,7 +53,7 @@ export default function Layout({ auth, children }) {
           <nav>
             {LINKS.map((link) => (
               <NavLink key={link.to} to={link.to} end={link.to === "/"}>
-                {link.label}
+                {link.to === "/" && auth.user.role === "magasinier" ? "Accueil magasin" : link.label}
               </NavLink>
             ))}
             {auth.isAdmin && (

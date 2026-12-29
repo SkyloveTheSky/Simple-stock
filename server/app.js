@@ -26,6 +26,15 @@ const {
 const { seedDemoData } = require("./demo");
 const { buildExport, importDataset } = require("./spreadsheet");
 const {
+  listDocuments,
+  getDocumentDetail,
+  createDocument,
+  saveDocument,
+  validateDocument,
+  cancelDocument,
+  listSuppliers,
+} = require("./documents");
+const {
   ROLES,
   WRITE_CATALOG,
   WRITE_MOVEMENTS,
@@ -53,11 +62,28 @@ function mapProduct(row) {
     unitPrice: Number(row.unit_price || 0),
     alertThreshold: row.alert_threshold,
     quantity: row.quantity,
+    location: row.location || "",
+    barcode: row.barcode || "",
     stockValue: Number(row.quantity) * Number(row.unit_price || 0),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     lowStock: Number(row.quantity) <= Number(row.alert_threshold),
   };
+}
+
+function normalizeBarcode(value) {
+  const text = String(value ?? "").trim();
+  return text || null;
+}
+
+function assertBarcodeAvailable(db, barcode, exceptId = null) {
+  if (!barcode) return;
+  const existing = db
+    .prepare("SELECT id, name FROM products WHERE barcode = ? COLLATE NOCASE")
+    .get(barcode);
+  if (existing && existing.id !== exceptId) {
+    throw httpError(409, `Ce code-barres est déjà utilisé par « ${existing.name} ».`);
+  }
 }
 
 function productSelect() {
@@ -177,6 +203,18 @@ function createApp({ dbPath, dataDir }) {
       )
       .all()
       .map(mapProduct);
+    const ruptures = db
+      .prepare(
+        `${productSelect()}
+         WHERE p.quantity <= 0
+         ORDER BY p.name COLLATE NOCASE
+         LIMIT 8`
+      )
+      .all()
+      .map(mapProduct);
+    const draftDocuments = db
+      .prepare("SELECT COUNT(*) AS n FROM stock_documents WHERE status = 'brouillon'")
+      .get().n;
 
     const valueByCategory = db
       .prepare(
@@ -255,6 +293,8 @@ function createApp({ dbPath, dataDir }) {
       openInventory: getOpenInventory(db),
       recentMovements: recentMovements.map(mapMovement),
       alerts,
+      ruptures,
+      draftDocuments,
       valueByCategory,
       movements30Days,
       stockStatus,
@@ -352,19 +392,56 @@ function createApp({ dbPath, dataDir }) {
     })
   );
 
+  app.get(
+    "/api/products/lookup",
+    authRequired(currentDb),
+    requireRoles(...READ_ALL),
+    asyncHandler((req, res) => {
+      const code = requireString(req.query.code, "Le code", { max: 80 });
+      const row = db
+        .prepare(
+          `${productSelect()}
+           WHERE p.barcode = ? COLLATE NOCASE OR p.reference = ? COLLATE NOCASE
+           LIMIT 1`
+        )
+        .get(code, code);
+      if (!row) throw httpError(404, "Aucun article ne correspond à ce code.");
+      res.json(mapProduct(row));
+    })
+  );
+
+  app.get("/api/locations", authRequired(currentDb), requireRoles(...READ_ALL), (req, res) => {
+    const rows = db
+      .prepare(
+        `SELECT DISTINCT location
+         FROM products
+         WHERE location IS NOT NULL AND TRIM(location) != ''
+         ORDER BY location COLLATE NOCASE`
+      )
+      .all();
+    res.json(rows.map((row) => row.location));
+  });
+
   app.get("/api/products", authRequired(currentDb), requireRoles(...READ_ALL), (req, res) => {
     const q = String(req.query.q || "").trim();
     const categoryId = req.query.categoryId ? Number(req.query.categoryId) : null;
+    const location = String(req.query.location || "").trim();
     const clauses = [];
     const params = [];
 
     if (q) {
-      clauses.push("(p.reference LIKE ? OR p.name LIKE ?)");
-      params.push(`%${q}%`, `%${q}%`);
+      clauses.push("(p.reference LIKE ? OR p.name LIKE ? OR p.barcode LIKE ? OR p.location LIKE ?)");
+      params.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
     }
     if (categoryId) {
       clauses.push("p.category_id = ?");
       params.push(categoryId);
+    }
+    if (location === "none") {
+      clauses.push("(p.location IS NULL OR TRIM(p.location) = '')");
+    } else if (location) {
+      clauses.push("p.location = ? COLLATE NOCASE");
+      params.push(location);
     }
 
     const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
@@ -413,10 +490,11 @@ function createApp({ dbPath, dataDir }) {
       try {
         const created = db.transaction(() => {
           const reference = resolveReference(db, payload);
+          assertBarcodeAvailable(db, payload.barcode);
           const result = db
             .prepare(
-              `INSERT INTO products (reference, name, category_id, unit, unit_price, alert_threshold, quantity)
-               VALUES (?, ?, ?, ?, ?, ?, 0)`
+              `INSERT INTO products (reference, name, category_id, unit, unit_price, alert_threshold, quantity, location, barcode)
+               VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)`
             )
             .run(
               reference,
@@ -424,7 +502,9 @@ function createApp({ dbPath, dataDir }) {
               payload.categoryId,
               payload.unit,
               payload.unitPrice,
-              payload.alertThreshold
+              payload.alertThreshold,
+              payload.location || null,
+              payload.barcode
             );
           writeAudit(db, req.user.id, "article_creation", {
             reference,
@@ -436,8 +516,9 @@ function createApp({ dbPath, dataDir }) {
         })();
         res.status(201).json(mapProduct(created));
       } catch (error) {
+        if (error.status) throw error;
         if (String(error.message).includes("UNIQUE")) {
-          throw httpError(409, "Cette référence existe déjà.");
+          throw httpError(409, "Cette référence ou ce code-barres existe déjà.");
         }
         throw error;
       }
@@ -460,9 +541,10 @@ function createApp({ dbPath, dataDir }) {
         if (!category) throw httpError(400, "Catégorie introuvable.");
       }
       try {
+        assertBarcodeAvailable(db, payload.barcode, id);
         db.prepare(
           `UPDATE products
-           SET reference = ?, name = ?, category_id = ?, unit = ?, unit_price = ?, alert_threshold = ?, updated_at = datetime('now')
+           SET reference = ?, name = ?, category_id = ?, unit = ?, unit_price = ?, alert_threshold = ?, location = ?, barcode = ?, updated_at = datetime('now')
            WHERE id = ?`
         ).run(
           payload.reference,
@@ -471,11 +553,14 @@ function createApp({ dbPath, dataDir }) {
           payload.unit,
           payload.unitPrice,
           payload.alertThreshold,
+          payload.location || null,
+          payload.barcode,
           id
         );
       } catch (error) {
+        if (error.status) throw error;
         if (String(error.message).includes("UNIQUE")) {
-          throw httpError(409, "Cette référence existe déjà.");
+          throw httpError(409, "Cette référence ou ce code-barres existe déjà.");
         }
         throw error;
       }
@@ -509,6 +594,15 @@ function createApp({ dbPath, dataDir }) {
         throw httpError(
           409,
           "Impossible de supprimer un article déjà présent dans un inventaire."
+        );
+      }
+      const documented = db
+        .prepare("SELECT COUNT(*) AS n FROM stock_document_lines WHERE product_id = ?")
+        .get(id).n;
+      if (documented > 0) {
+        throw httpError(
+          409,
+          "Impossible de supprimer un article déjà présent dans un bon."
         );
       }
       db.prepare("DELETE FROM products WHERE id = ?").run(id);
@@ -601,6 +695,146 @@ function createApp({ dbPath, dataDir }) {
         });
       }
       res.status(201).json(movement);
+    })
+  );
+
+  app.post(
+    "/api/movements/batch",
+    authRequired(currentDb),
+    requireRoles(...WRITE_MOVEMENTS),
+    asyncHandler((req, res) => {
+      const type = String(req.body.type || "");
+      if (!["entree", "sortie"].includes(type)) {
+        throw httpError(400, "Le mouvement groupé accepte une entrée ou une sortie.");
+      }
+      const reason = optionalString(req.body.reason, 200);
+      const lines = Array.isArray(req.body.lines) ? req.body.lines : [];
+      if (!lines.length) throw httpError(400, "Ajoutez au moins un article.");
+      const run = db.transaction(() => {
+        const results = [];
+        const seen = new Set();
+        for (const [index, line] of lines.entries()) {
+          const productId = parseId(line.productId);
+          if (seen.has(productId)) {
+            throw httpError(400, "Un article ne peut apparaître qu'une fois.");
+          }
+          seen.add(productId);
+          const quantity = requireNumber(line.quantity, `La quantité de la ligne ${index + 1}`);
+          results.push(
+            applyMovement(db, {
+              productId,
+              type,
+              quantity,
+              reason,
+              userId: req.user.id,
+            })
+          );
+        }
+        return results;
+      });
+      res.status(201).json({ type, reason, movements: run() });
+    })
+  );
+
+  app.patch(
+    "/api/products/:id/warehouse",
+    authRequired(currentDb),
+    requireRoles(...WRITE_MOVEMENTS),
+    asyncHandler((req, res) => {
+      const id = parseId(req.params.id);
+      const existing = db.prepare("SELECT * FROM products WHERE id = ?").get(id);
+      if (!existing) throw httpError(404, "Article introuvable.");
+      const location = optionalString(req.body.location, 80);
+      const barcode = normalizeBarcode(req.body.barcode);
+      if (barcode && barcode.length > 80) {
+        throw httpError(400, "Le code-barres est trop long.");
+      }
+      assertBarcodeAvailable(db, barcode, id);
+      db.prepare(
+        `UPDATE products
+         SET location = ?, barcode = ?, updated_at = datetime('now')
+         WHERE id = ?`
+      ).run(location || null, barcode, id);
+      writeAudit(db, req.user.id, "article_magasin", { id, location, barcode });
+      const row = db.prepare(`${productSelect()} WHERE p.id = ?`).get(id);
+      res.json(mapProduct(row));
+    })
+  );
+
+  app.get("/api/suppliers", authRequired(currentDb), requireRoles(...READ_ALL), (req, res) => {
+    res.json(listSuppliers(db));
+  });
+
+  app.get("/api/documents", authRequired(currentDb), requireRoles(...READ_ALL), (req, res) => {
+    const type = req.query.type ? String(req.query.type) : "";
+    const status = req.query.status ? String(req.query.status) : "";
+    if (type && !["reception", "preparation"].includes(type)) {
+      throw httpError(400, "Type de bon invalide.");
+    }
+    if (status && !["brouillon", "valide", "annule"].includes(status)) {
+      throw httpError(400, "Statut de bon invalide.");
+    }
+    res.json(listDocuments(db, type || null, status || null));
+  });
+
+  app.get(
+    "/api/documents/:id",
+    authRequired(currentDb),
+    requireRoles(...READ_ALL),
+    asyncHandler((req, res) => {
+      res.json(getDocumentDetail(db, parseId(req.params.id)));
+    })
+  );
+
+  app.post(
+    "/api/documents",
+    authRequired(currentDb),
+    requireRoles(...WRITE_MOVEMENTS),
+    asyncHandler((req, res) => {
+      const document = createDocument(db, {
+        type: String(req.body.type || ""),
+        supplierName: optionalString(req.body.supplierName, 80),
+        documentDate: optionalString(req.body.documentDate, 20),
+        notes: optionalString(req.body.notes, 200),
+        lines: req.body.lines,
+        userId: req.user.id,
+      });
+      res.status(201).json(document);
+    })
+  );
+
+  app.patch(
+    "/api/documents/:id",
+    authRequired(currentDb),
+    requireRoles(...WRITE_MOVEMENTS),
+    asyncHandler((req, res) => {
+      res.json(
+        saveDocument(db, parseId(req.params.id), {
+          supplierName: optionalString(req.body.supplierName, 80),
+          documentDate: optionalString(req.body.documentDate, 20),
+          notes: optionalString(req.body.notes, 200),
+          lines: req.body.lines,
+          userId: req.user.id,
+        })
+      );
+    })
+  );
+
+  app.post(
+    "/api/documents/:id/validate",
+    authRequired(currentDb),
+    requireRoles(...WRITE_MOVEMENTS),
+    asyncHandler((req, res) => {
+      res.json(validateDocument(db, parseId(req.params.id), req.user.id));
+    })
+  );
+
+  app.post(
+    "/api/documents/:id/cancel",
+    authRequired(currentDb),
+    requireRoles(...WRITE_MOVEMENTS),
+    asyncHandler((req, res) => {
+      res.json(cancelDocument(db, parseId(req.params.id), req.user.id));
     })
   );
 
@@ -986,6 +1220,14 @@ function readProductPayload(body, { requireReference = true } = {}) {
     alertThreshold: requireNumber(body.alertThreshold ?? 0, "Le seuil d'alerte", {
       min: 0,
     }),
+    location: optionalString(body.location, 80),
+    barcode: (() => {
+      const barcode = normalizeBarcode(body.barcode);
+      if (barcode && barcode.length > 80) {
+        throw httpError(400, "Le code-barres est trop long.");
+      }
+      return barcode;
+    })(),
   };
 }
 

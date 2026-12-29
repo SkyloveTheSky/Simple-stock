@@ -10,6 +10,8 @@ const EMPTY = {
   unit: "unité",
   unitPrice: 0,
   alertThreshold: 0,
+  location: "",
+  barcode: "",
 };
 
 export default function ProductsPage({ auth }) {
@@ -114,7 +116,7 @@ export default function ProductsPage({ auth }) {
       >
         <label>
           Recherche
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Référence ou nom" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Référence, nom, code-barres ou emplacement" />
         </label>
         <label>
           Catégorie
@@ -183,6 +185,21 @@ export default function ProductsPage({ auth }) {
               onChange={(e) => update("alertThreshold", e.target.value)}
             />
           </label>
+          <label>
+            Emplacement
+            <input
+              value={form.location}
+              onChange={(e) => update("location", e.target.value)}
+              placeholder="Allée, étagère, casier"
+            />
+          </label>
+          <label>
+            Code-barres
+            <input
+              value={form.barcode}
+              onChange={(e) => update("barcode", e.target.value)}
+            />
+          </label>
           {!editingId && (
             <p className="muted">
               Laissez la référence vide pour la générer à partir de la catégorie
@@ -215,6 +232,7 @@ export default function ProductsPage({ auth }) {
               <th>Référence</th>
               <th>Nom</th>
               <th>Catégorie</th>
+              <th>Emplacement</th>
               <th>Stock</th>
               <th>Prix unitaire</th>
               {auth.isAdmin && <th></th>}
@@ -223,7 +241,7 @@ export default function ProductsPage({ auth }) {
           <tbody>
             {items.length === 0 && (
               <tr>
-                <td colSpan={auth.isAdmin ? 6 : 5}>Aucun article.</td>
+                <td colSpan={auth.isAdmin ? 7 : 6}>Aucun article.</td>
               </tr>
             )}
             {items.map((item) => (
@@ -233,6 +251,7 @@ export default function ProductsPage({ auth }) {
                   <Link to={`/articles/${item.id}`}>{item.name}</Link>
                 </td>
                 <td>{item.categoryName || "—"}</td>
+                <td>{item.location || "—"}</td>
                 <td>{formatQty(item.quantity, item.unit)}</td>
                 <td>{formatMoney(item.unitPrice, auth.currency)}</td>
                 {auth.isAdmin && (
@@ -248,6 +267,8 @@ export default function ProductsPage({ auth }) {
                           unit: item.unit,
                           unitPrice: item.unitPrice,
                           alertThreshold: item.alertThreshold,
+                          location: item.location || "",
+                          barcode: item.barcode || "",
                         });
                       }}
                     >

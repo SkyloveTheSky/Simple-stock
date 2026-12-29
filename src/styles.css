@@ -347,6 +347,69 @@ td .count-input, td input { width: 100%; min-width: 72px; }
   font-size: 12px;
 }
 
+.span-2 { grid-column: 1 / -1; }
+.reason-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.picker { position: relative; }
+.picker input { width: 100%; }
+.form-grid input, .form-grid select, .inline-form input, .inline-form select { width: 100%; }
+.picker-selected {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: center;
+  border: 1px solid var(--line-strong);
+  padding: 4px 6px;
+  background: #fff;
+  min-height: 26px;
+}
+.picker-selected small, .picker-list small { display: block; color: var(--muted); }
+.picker-list {
+  position: absolute;
+  z-index: 5;
+  left: 0;
+  right: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  background: #fff;
+  border: 1px solid var(--line-strong);
+  max-height: 220px;
+  overflow: auto;
+}
+.picker-list button {
+  width: 100%;
+  border: 0;
+  background: #fff;
+  text-align: left;
+  padding: 5px 8px;
+  cursor: pointer;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.picker-list button.active, .picker-list button:hover { background: var(--select); }
+.picker-error { color: var(--danger); }
+
+body.count-mode .menubar,
+body.count-mode .sidebar,
+body.count-mode .statusbar { display: none; }
+body.count-mode .shell { grid-template-rows: 1fr; }
+body.count-mode .workspace { grid-template-columns: 1fr; }
+.count-screen .count-input { min-height: 32px; font-size: 16px; }
+
+@media print {
+  .menubar, .sidebar, .statusbar, .no-print, .banner { display: none !important; }
+  html, body, #root, .shell, .workspace, .content {
+    height: auto;
+    overflow: visible;
+    background: #fff;
+  }
+  .shell, .workspace { display: block; }
+  .content { padding: 0; }
+  .panel { border: 0; padding: 0; }
+  a { color: inherit; text-decoration: none; }
+}
+
 @media (max-width: 980px) {
   .split, .form-grid, .charts { grid-template-columns: 1fr; }
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }

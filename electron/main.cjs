@@ -89,6 +89,7 @@ function buildMenu() {
         { label: "Tableau de bord", click: () => sendNavigate("/") },
         { label: "Stock actuel", click: () => sendNavigate("/stock") },
         { label: "Mouvements", click: () => sendNavigate("/mouvements") },
+        { label: "Bons", click: () => sendNavigate("/bons") },
         { label: "Inventaires", click: () => sendNavigate("/inventaires") },
         { label: "Alertes", click: () => sendNavigate("/alertes") },
         { label: "Historique", click: () => sendNavigate("/historique") },

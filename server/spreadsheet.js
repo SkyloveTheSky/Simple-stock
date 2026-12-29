@@ -14,6 +14,8 @@ const DATASETS = {
       "Prix unitaire",
       "Seuil",
       "Quantité",
+      "Emplacement",
+      "Code-barres",
     ],
   },
   categories: {
@@ -44,6 +46,8 @@ const HEADER_ALIASES = {
   unitPrice: ["prix unitaire", "prix", "unit price", "unit_price", "unitprice"],
   alertThreshold: ["seuil", "seuil d'alerte", "seuil dalerte", "alert threshold", "alert_threshold"],
   quantity: ["quantite", "quantité", "quantity", "stock"],
+  location: ["emplacement", "location", "allee", "allée"],
+  barcode: ["code barres", "code-barres", "codebarre", "barcode", "ean"],
   categoryName: ["nom", "name", "categorie", "catégorie"],
 };
 
@@ -188,7 +192,8 @@ function articleRows(db) {
   return db
     .prepare(
       `SELECT p.reference, p.name, COALESCE(c.name, '') AS category, p.unit,
-              p.unit_price, p.alert_threshold, p.quantity
+              p.unit_price, p.alert_threshold, p.quantity,
+              COALESCE(p.location, '') AS location, COALESCE(p.barcode, '') AS barcode
        FROM products p
        LEFT JOIN categories c ON c.id = p.category_id
        ORDER BY p.name COLLATE NOCASE`
@@ -202,6 +207,8 @@ function articleRows(db) {
       row.unit_price,
       row.alert_threshold,
       row.quantity,
+      row.location,
+      row.barcode,
     ]);
 }
 
@@ -323,7 +330,14 @@ function importCategories(db, rows, userId) {
   return { created, updated: 0, skipped, userId };
 }
 
+function headerHas(rows, aliases) {
+  const headers = rows[0].map(normalizeHeader);
+  return aliases.some((name) => headers.includes(name));
+}
+
 function importArticles(db, rows, userId) {
+  const hasLocation = headerHas(rows, HEADER_ALIASES.location);
+  const hasBarcode = headerHas(rows, HEADER_ALIASES.barcode);
   const items = rowsToObjects(rows, {
     reference: HEADER_ALIASES.reference,
     name: HEADER_ALIASES.name,
@@ -332,6 +346,8 @@ function importArticles(db, rows, userId) {
     unitPrice: HEADER_ALIASES.unitPrice,
     alertThreshold: HEADER_ALIASES.alertThreshold,
     quantity: HEADER_ALIASES.quantity,
+    location: HEADER_ALIASES.location,
+    barcode: HEADER_ALIASES.barcode,
   });
 
   let created = 0;
@@ -352,17 +368,22 @@ function importArticles(db, rows, userId) {
     const alertThreshold = parseNumber(item.alertThreshold, "Le seuil", item.line) ?? 0;
     const quantity = parseNumber(item.quantity, "La quantité", item.line);
     const unit = item.unit || "unité";
-
     const existing = item.reference
       ? db.prepare("SELECT * FROM products WHERE reference = ? COLLATE NOCASE").get(item.reference)
       : null;
+    const location = hasLocation
+      ? String(item.location || "").trim() || null
+      : existing?.location || null;
+    const barcode = hasBarcode
+      ? String(item.barcode || "").trim() || null
+      : existing?.barcode || null;
 
     if (existing) {
       db.prepare(
         `UPDATE products
-         SET name = ?, category_id = ?, unit = ?, unit_price = ?, alert_threshold = ?, updated_at = datetime('now')
+         SET name = ?, category_id = ?, unit = ?, unit_price = ?, alert_threshold = ?, location = ?, barcode = ?, updated_at = datetime('now')
          WHERE id = ?`
-      ).run(item.name, categoryId, unit, unitPrice, alertThreshold, existing.id);
+      ).run(item.name, categoryId, unit, unitPrice, alertThreshold, location, barcode, existing.id);
       if (quantity != null && Number(existing.quantity) !== quantity) {
         applyMovement(db, {
           productId: existing.id,
@@ -382,10 +403,10 @@ function importArticles(db, rows, userId) {
     });
     const result = db
       .prepare(
-        `INSERT INTO products (reference, name, category_id, unit, unit_price, alert_threshold, quantity)
-         VALUES (?, ?, ?, ?, ?, ?, 0)`
+        `INSERT INTO products (reference, name, category_id, unit, unit_price, alert_threshold, quantity, location, barcode)
+         VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)`
       )
-      .run(reference, item.name, categoryId, unit, unitPrice, alertThreshold);
+      .run(reference, item.name, categoryId, unit, unitPrice, alertThreshold, location, barcode);
     if (quantity) {
       applyMovement(db, {
         productId: result.lastInsertRowid,

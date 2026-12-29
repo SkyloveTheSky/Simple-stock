@@ -27,6 +27,8 @@ export default function AlertsPage({ auth }) {
             <tr>
               <th>Référence</th>
               <th>Article</th>
+              {auth.canMove && <th>Actions</th>}
+              <th>Emplacement</th>
               <th>Stock</th>
               <th>Prix unitaire</th>
               <th>Seuil</th>
@@ -35,7 +37,7 @@ export default function AlertsPage({ auth }) {
           <tbody>
             {items.length === 0 && (
               <tr>
-                <td colSpan="5">Aucun article sous le seuil.</td>
+                <td colSpan={auth.canMove ? 7 : 6}>Aucun article sous le seuil.</td>
               </tr>
             )}
             {items.map((item) => (
@@ -44,6 +46,17 @@ export default function AlertsPage({ auth }) {
                 <td>
                   <Link to={`/articles/${item.id}`}>{item.name}</Link>
                 </td>
+                {auth.canMove && (
+                  <td className="actions">
+                    <Link className="btn" to={`/mouvements?article=${item.id}&type=entree`}>
+                      Entrée
+                    </Link>
+                    <Link className="btn" to={`/mouvements?article=${item.id}&type=sortie`}>
+                      Sortie
+                    </Link>
+                  </td>
+                )}
+                <td>{item.location || "—"}</td>
                 <td>{formatQty(item.quantity, item.unit)}</td>
                 <td>{formatMoney(item.unitPrice, auth.currency)}</td>
                 <td>{item.alertThreshold}</td>

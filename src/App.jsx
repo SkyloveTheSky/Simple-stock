@@ -18,6 +18,8 @@ import UsersPage from "./pages/UsersPage.jsx";
 import AuditPage from "./pages/AuditPage.jsx";
 import SettingsPage from "./pages/SettingsPage.jsx";
 import TransferPage from "./pages/TransferPage.jsx";
+import DocumentsPage from "./pages/DocumentsPage.jsx";
+import DocumentDetailPage from "./pages/DocumentDetailPage.jsx";
 
 function MenuBridge() {
   const navigate = useNavigate();
@@ -155,6 +157,8 @@ export default function App() {
         <Route path="/articles/:id" element={<ProductDetailPage auth={auth} />} />
         <Route path="/categories" element={<CategoriesPage auth={auth} />} />
         <Route path="/mouvements" element={<MovementsPage auth={auth} />} />
+        <Route path="/bons" element={<DocumentsPage auth={auth} />} />
+        <Route path="/bons/:id" element={<DocumentDetailPage auth={auth} />} />
         <Route path="/inventaires" element={<InventoriesPage auth={auth} />} />
         <Route path="/inventaires/:id" element={<InventoryDetailPage auth={auth} />} />
         <Route path="/historique" element={<HistoryPage />} />
